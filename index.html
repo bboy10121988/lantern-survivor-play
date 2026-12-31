@@ -88,7 +88,29 @@ const ART = {hero:'art/final/hero.png', ground:'art/final/ground.png',
   i_fire:'art/final/icon_fire.png', lantern:'art/final/lantern.png', i_orbit:'art/final/icon_orbit.png', i_aura:'art/final/icon_aura.png',
   i_talis:'art/final/icon_talis.png', i_bolt:'art/final/icon_bolt.png', i_boots:'art/final/icon_boots.png',
   i_heart:'art/final/icon_heart.png', i_magnet:'art/final/icon_magnet.png', i_power:'art/final/icon_power.png', i_haste:'art/final/icon_haste.png'};
+// 連續動作：每張是一排等寬的格子，ax＝角色頭部中線在格子裡的 x（翻面時以此為軸），fps＝每秒格數
+const ANIM = {
+  hero_walk:{src:'art/final/hero_walk.png', n:8, ax:67},
+  hero_idle:{src:'art/final/hero_idle.png', n:4, ax:73},
+  wisp:{src:'art/final/wisp_anim.png', n:4, ax:74, fps:7},
+  moth:{src:'art/final/moth_anim.png', n:4, ax:52, fps:12, k:1.7},
+  ink: {src:'art/final/ink_anim.png',  n:4, ax:64, fps:6, k:1.3, glow:'rgba(200,160,255,0.95)'},
+  ogre:{src:'art/final/ogre_anim.png', n:4, ax:157, fps:4},
+};
 const IMG = {};
+for (const k in ANIM){ const a=ANIM[k], im=new Image();
+  im.onload=()=>{ let fw=im.naturalWidth/a.n, fh=im.naturalHeight, src=im;
+    if(a.glow){ // 深色怪在暗地面上看不清：每格加一圈外光（格子四周留白，ax 跟著位移）
+      const pad=14, c=document.createElement('canvas'); c.width=(fw+pad*2)*a.n; c.height=fh+pad*2; const g=c.getContext('2d');
+      for(let i=0;i<a.n;i++){ const ox=i*(fw+pad*2)+pad; g.shadowColor=a.glow; g.shadowBlur=10; g.drawImage(im,i*fw,0,fw,fh,ox,pad,fw,fh); g.shadowBlur=0; g.drawImage(im,i*fw,0,fw,fh,ox,pad,fw,fh); }
+      src=c; a.ax+=pad; fw+=pad*2; fh+=pad*2; a.padB=pad; }
+    a.im=src; a.fw=fw; a.fh=fh; a.ok=true; };
+  im.src=a.src; }
+// 畫第 f 格（f 可為任意實數，自動取整循環）；h＝顯示高度；底部對齊 y+h*0.15，跟靜態圖一致
+function drawAnim(key,f,x,y,h,flip,alpha=1){ const a=ANIM[key]; if(!a||!a.ok) return false;
+  const pb=a.padB||0, s=h/(a.fh-pb*2), i=((Math.floor(f)%a.n)+a.n)%a.n;
+  cx.save(); cx.translate(x,y); if(flip)cx.scale(-1,1); cx.globalAlpha=alpha;
+  cx.drawImage(a.im,i*a.fw,0,a.fw,a.fh,-a.ax*s,-(a.fh-pb)*s+h*0.15,a.fw*s,a.fh*s); cx.restore(); return true; }
 for (const k in ART){ const im = new Image(); im.onload=()=>{im.ok=true}; im.src = ART[k]; IMG[k]=im; }
 const ok = k => IMG[k] && IMG[k].ok && IMG[k].naturalWidth>0;
 // 深色的傘妖在暗地面上看不清：預先加一圈淡紫外光
@@ -240,7 +262,7 @@ function update(dt){
   let mx=(keys['d']||keys['arrowright']?1:0)-(keys['a']||keys['arrowleft']?1:0), my=(keys['s']||keys['arrowdown']?1:0)-(keys['w']||keys['arrowup']?1:0);
   if(touch.on){ const dx=touch.x-touch.sx, dy=touch.y-touch.sy, m=Math.hypot(dx,dy); if(m>8){ mx=dx/Math.max(m,40); my=dy/Math.max(m,40);} }
   const m=Math.hypot(mx,my); if(m>1){mx/=m;my/=m;}
-  if(m>0.05){ p.x+=mx*p.spd*dt; p.y+=my*p.spd*dt; S.lastDir={x:mx,y:my}; if(Math.abs(mx)>0.1)p.face=mx>0?1:-1; p.walk+=dt*10; } else p.walk=0;
+  if(m>0.05){ p.x+=mx*p.spd*dt; p.y+=my*p.spd*dt; S.lastDir={x:mx,y:my}; if(Math.abs(mx)>0.1)p.face=mx>0?1:-1; p.walk+=dt*12*Math.max(0.6,p.spd/150); } else p.walk=0;
   p.inv-=dt;
   spawner(dt); weapons(dt);
   // 怪物
@@ -295,13 +317,22 @@ function render(){
   for(const e of list){
     cx.fillStyle='rgba(0,0,0,0.3)';
     if(e.isP){ cx.beginPath(); cx.ellipse(p.x,p.y+4,16,6,0,0,7); cx.fill();
-      const bob=p.walk?Math.abs(Math.sin(p.walk))*-4:Math.sin(S.t*3)*1.2, tilt=p.walk?Math.sin(p.walk)*0.06:0;
-      cx.save(); cx.translate(p.x,p.y+bob); cx.rotate(tilt); drawSprite('hero',0,0,78,p.face<0,p.inv>0&&Math.floor(S.t*20)%2?0.4:1,'#f9a'); cx.restore();
+      const pa=p.inv>0&&Math.floor(S.t*20)%2?0.4:1;
+      if(!(p.walk ? drawAnim('hero_walk',p.walk,p.x,p.y,80,p.face<0,pa) : drawAnim('hero_idle',S.t*6,p.x,p.y,80,p.face<0,pa))){
+        const bob=p.walk?Math.abs(Math.sin(p.walk))*-4:Math.sin(S.t*3)*1.2, tilt=p.walk?Math.sin(p.walk)*0.06:0;
+        cx.save(); cx.translate(p.x,p.y+bob); cx.rotate(tilt); drawSprite('hero',0,0,78,p.face<0,pa,'#f9a'); cx.restore(); }
       continue; }
     const sz=e.size, bob=Math.sin(e.wob)*2.5;
     cx.beginPath(); cx.ellipse(e.x,e.y+3,sz*0.3,sz*0.1,0,0,7); cx.fill();
-    drawSprite(e.img||ENEMY[e.type].img,e.x,e.y+bob,sz,e.x>p.x,1,'#a6c');
-    if(e.flash>0){ cx.save(); cx.globalCompositeOperation='lighter'; drawSprite(ENEMY[e.type].img,e.x,e.y+bob,sz,e.x>p.x,0.6); cx.restore(); }
+    // 怪物原圖朝左：在玩家左邊時翻面朝右，面向玩家
+    const key=ENEMY[e.type].img, flip=e.x<p.x, st=IMG[key], an=ANIM[key];
+    if(an&&an.ok&&ok(key)){ // 動作圖的顯示高度跟原本靜態圖一致
+      const ah=sz*(an.k||1)*st.naturalHeight/Math.max(st.naturalWidth,st.naturalHeight), f=e.wob/6*an.fps, yy=e.y+(e.type==='wisp'||e.type==='moth'?bob:0);
+      drawAnim(key,f,e.x,yy,ah,flip,1);
+      if(e.flash>0){ cx.save(); cx.globalCompositeOperation='lighter'; drawAnim(key,f,e.x,yy,ah,flip,0.6); cx.restore(); }
+    } else {
+      drawSprite(key,e.x,e.y+bob,sz,flip,1,'#a6c');
+      if(e.flash>0){ cx.save(); cx.globalCompositeOperation='lighter'; drawSprite(key,e.x,e.y+bob,sz,flip,0.6); cx.restore(); } }
   }
   // 迴旋燈籠
   if(S.w.orbit){ const n=1+S.w.orbit, R=78+S.w.orbit*4; for(let i=0;i<n;i++){ const a=S.orbitA+i*Math.PI*2/n, x=p.x+Math.cos(a)*R, y=p.y+Math.sin(a)*R;
